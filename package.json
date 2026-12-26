@@ -1,7 +1,7 @@
 {
   "name": "@voxelkloud/format-copc",
-  "version": "0.5.2",
-  "description": "The COPC driver for voxelkloud: one LAS 1.4 file, laszip chunks arranged as an octree, hierarchy pages in an EVLR \u2014 streamed by HTTP Range with no conversion step.",
+  "version": "1.0.0",
+  "description": "The COPC driver for voxelkloud: one LAS 1.4 file, laszip chunks arranged as an octree, hierarchy pages in an EVLR — streamed by HTTP Range with no conversion step.",
   "license": "MIT",
   "keywords": [
     "point-cloud",
@@ -43,9 +43,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@voxelkloud/core": "^0.5.0",
-    "@voxelkloud/format-las": "^0.5.0",
-    "@voxelkloud/wasm-codecs": "^0.5.0"
+    "@voxelkloud/core": "^1.0.0",
+    "@voxelkloud/format-las": "^1.0.0",
+    "@voxelkloud/wasm-codecs": "^1.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.2.0",
