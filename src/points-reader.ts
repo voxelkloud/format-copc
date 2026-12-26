@@ -15,10 +15,14 @@ import type {
   PointReader,
   ReadPointsOptions,
 } from "@voxelkloud/core";
-import { createLasDecodePlan, decodeLasRecords } from "@voxelkloud/format-las";
+import {
+  LasDecodePool,
+  createLasDecodePlan,
+  decodeLasRecords,
+} from "@voxelkloud/format-las";
 import type { LasDecodePlan } from "@voxelkloud/format-las";
 import { LazChunkDecoder, lazSelectionForAttributes } from "@voxelkloud/wasm-codecs";
-import { DecodePool } from "./decode-pool.js";
+import type { CopcDecodeJob, CopcDecodeSetup } from "./decode-worker.js";
 import { fetchRange } from "./range.js";
 import { filterRecordsByTime } from "./time-filter.js";
 import type { TimeFilter } from "./time-filter.js";
@@ -114,9 +118,18 @@ export function openCopcPoints(
   const pool =
     options.decodeWorkers === false
       ? undefined
-      : new DecodePool({
-          laszipRecord: source.laszipRecord,
+      : new LasDecodePool<CopcDecodeSetup, CopcDecodeJob>({
+          // Spelled out here and not in the pool: a bundler only emits a worker
+          // whose URL it can see. Vite's DEV server pre-bundles dependencies
+          // without rewriting it, so there this finds no worker and nodes
+          // decode inline, unless this package and `@voxelkloud/wasm-codecs`
+          // are in `optimizeDeps.exclude`.
+          spawn: () =>
+            new Worker(new URL("./decode-worker.js", import.meta.url), {
+              type: "module",
+            }),
           plan,
+          setup: { laszipRecord: source.laszipRecord },
           ...(typeof options.decodeWorkers === "number"
             ? { workers: options.decodeWorkers }
             : {}),
@@ -127,7 +140,7 @@ export function openCopcPoints(
     lazSelection,
 
     get decodeWorkers(): number {
-      return pool?.available === true ? pool.size : 0;
+      return pool?.size ?? 0;
     },
 
     hasPayload(node: PointCloudNode) {
@@ -176,25 +189,20 @@ export function openCopcPoints(
       // is a normal outcome rather than an error path. A pool that never
       // started reports size 0 for the life of the reader, so this branch
       // settles once and costs a property read afterwards.
-      if (pool !== undefined && pool.available && pool.size > 0) {
-        return pool.decode(
-          chunk,
-          {
-            index: node.index,
-            name: node.name,
-            numPoints: node.numPoints,
-            minX: node.minX,
-            minY: node.minY,
-            minZ: node.minZ,
-            maxX: node.maxX,
-            maxY: node.maxY,
-            maxZ: node.maxZ,
-          },
-          lazSelection,
+      if (pool !== undefined && pool.size > 0) {
+        return pool.decode({
+          payload: chunk,
+          node,
           computeBounds,
-          read.signal,
-          timeFilter,
-        );
+          job: { selection: lazSelection, timeFilter },
+          signal: read.signal,
+        });
+      }
+      // Nothing checked the signal between the fetch and here, and disposal
+      // frees the decoder.
+      read.signal?.throwIfAborted();
+      if (decoder === undefined) {
+        throw new DOMException("This COPC reader has been disposed.", "AbortError");
       }
 
       // The point count comes from the hierarchy, never from the bytes: a
