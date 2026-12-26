@@ -20,6 +20,8 @@ import type { LasDecodePlan } from "@voxelkloud/format-las";
 import { LazChunkDecoder, lazSelectionForAttributes } from "@voxelkloud/wasm-codecs";
 import { DecodePool } from "./decode-pool.js";
 import { fetchRange } from "./range.js";
+import { filterRecordsByTime } from "./time-filter.js";
+import type { TimeFilter } from "./time-filter.js";
 import type { CopcNodePayload, CopcSource } from "./types.js";
 
 /** A COPC tree node, once the driver has put its payload on it. */
@@ -94,9 +96,15 @@ export function openCopcPoints(
   // classification; the record carries eighteen dimensions. Measured over
   // `demo/data` on point format 6/7/8 records: 1.9 us/point for everything
   // against 0.93 for position plus colour.
-  const lazSelection = lazSelectionForAttributes(
-    plan.fields.map((f) => f.attribute.name),
-  );
+  //
+  // A GPS-time window adds GPS time to the mask whatever the view asked for:
+  // the filter reads it off the raw record, and a field laszip skipped is not
+  // zero but garbage.
+  const timeFilter = timeFilterFor(source);
+  const lazSelection = lazSelectionForAttributes([
+    ...plan.fields.map((f) => f.attribute.name),
+    ...(timeFilter !== undefined ? ["gps-time"] : []),
+  ]);
 
   // Started HERE rather than on the first read, so the boot overlaps the first
   // node's fetch instead of queueing behind it. Nothing awaits it: until a
@@ -185,6 +193,7 @@ export function openCopcPoints(
           lazSelection,
           computeBounds,
           read.signal,
+          timeFilter,
         );
       }
 
@@ -196,7 +205,30 @@ export function openCopcPoints(
         node.numPoints,
         lazSelection,
       );
-      return decodeLasRecords(plan, node, records, { computeBounds });
+      if (timeFilter === undefined) {
+        return decodeLasRecords(plan, node, records, { computeBounds });
+      }
+      const kept = filterRecordsByTime(
+        records,
+        node.numPoints,
+        plan.stride,
+        timeFilter.gpsAt,
+        timeFilter.window,
+      );
+      // Named field by field: a tree node is not a plain object, and a spread
+      // would keep only its own enumerable properties.
+      const filtered: PointNodeRef = {
+        index: node.index,
+        name: node.name,
+        numPoints: kept,
+        minX: node.minX,
+        minY: node.minY,
+        minZ: node.minZ,
+        maxX: node.maxX,
+        maxY: node.maxY,
+        maxZ: node.maxZ,
+      };
+      return decodeLasRecords(plan, filtered, records, { computeBounds });
     },
 
     dispose() {
@@ -205,4 +237,20 @@ export function openCopcPoints(
       decoder = undefined;
     },
   };
+}
+
+/** The window this source was loaded with, and where GPS time sits in a record. */
+function timeFilterFor(source: CopcSource): TimeFilter | undefined {
+  const window = source.timeWindow;
+  if (window === undefined) return undefined;
+  const access = source.layout.attributesByName.get("gps-time")?.access;
+  if (access?.kind !== "scalar") {
+    throw new VoxelkloudError(
+      "unsupported-point-data",
+      `${source.url} was loaded with a GPS-time window but its records carry ` +
+        `no GPS time to filter by.`,
+      { url: source.url },
+    );
+  }
+  return { gpsAt: access.at, window };
 }

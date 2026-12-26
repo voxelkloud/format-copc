@@ -29,6 +29,7 @@ import {
   parseCopcInfo,
 } from "./copc-info.js";
 import { fetchHead } from "./range.js";
+import { locateTemporalIndex } from "./temporal.js";
 import type { CopcSource, CopcWarning, CopcWarningCode } from "./types.js";
 
 /**
@@ -195,6 +196,25 @@ export async function loadCopcSource(
     });
     for (const w of layout.warnings) warn(w.code, w.path, w.message);
 
+    // Only when there is more than one EVLR — a COPC without the temporal
+    // index has exactly one, the hierarchy, and pays nothing here.
+    const temporal = await locateTemporalIndex(
+      transport,
+      url,
+      header.evlrOffset,
+      header.evlrCount,
+      options.signal,
+    );
+    const timeWindow = options.timeWindow;
+    if (timeWindow !== undefined && !layout.attributesByName.has("gps-time")) {
+      throw new VoxelkloudError(
+        "unsupported-point-data",
+        `${url} was asked for a GPS-time window, but LAS point format ` +
+          `${header.pointFormat} carries no GPS time.`,
+        { url },
+      );
+    }
+
     const attributes = layout.attributes.map((a) => a.attribute);
     const attributesByName = new Map(
       layout.attributes.map((a) => [a.attribute.name, a.attribute] as const),
@@ -215,6 +235,10 @@ export async function loadCopcSource(
       tightBoundingBox,
       pointCount: header.pointCount,
       ...(crs !== undefined ? { crs } : {}),
+      ...(temporal !== undefined ? { temporal } : {}),
+      ...(timeWindow !== undefined
+        ? { timeWindow: [timeWindow[0], timeWindow[1]] as const }
+        : {}),
       warnings,
       transport,
     };

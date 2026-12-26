@@ -13,7 +13,22 @@
 
 export { COPC_FORMAT_ID, copcFormat } from "./format.js";
 export { loadCopcSource } from "./load.js";
-export { openCopcTree, parseHierarchyPage } from "./hierarchy.js";
+export { openCopcTree, parseHierarchyPage, pruneHierarchyPage } from "./hierarchy.js";
+export {
+  TEMPORAL_RECORD_ID,
+  TEMPORAL_USER_ID,
+  filterRecordsByTime,
+  loadTemporalIndex,
+  locateTemporalIndex,
+  parseTemporalIndex,
+  temporalPasses,
+} from "./temporal.js";
+export type {
+  CopcTemporalIndex,
+  CopcTemporalLocation,
+  TemporalPass,
+  TimeWindow,
+} from "./temporal.js";
 export type { OpenCopcTreeOptions } from "./hierarchy.js";
 export { openCopcPoints } from "./points-reader.js";
 export type { CopcPointReader } from "./points-reader.js";

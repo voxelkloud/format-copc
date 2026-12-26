@@ -24,6 +24,8 @@ import { decodeLasRecords } from "@voxelkloud/format-las";
 import type { LasDecodePlan } from "@voxelkloud/format-las";
 import { LazChunkDecoder, initLazCodec } from "@voxelkloud/wasm-codecs";
 import type { DecodedPointData, PointNodeRef } from "@voxelkloud/core";
+import { filterRecordsByTime } from "./time-filter.js";
+import type { TimeFilter } from "./time-filter.js";
 
 /**
  * The slice of a node the decoder reads.
@@ -72,6 +74,8 @@ export interface DecodeRequest {
   readonly computeBounds: boolean;
   /** Field mask; see `lazSelectionForAttributes`. */
   readonly selection: number;
+  /** Drop the records outside a GPS-time window before decoding them. */
+  readonly timeFilter?: TimeFilter | undefined;
 }
 
 export type WorkerRequest = InitRequest | DecodeRequest;
@@ -128,12 +132,23 @@ scope.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
       request.node.numPoints,
       request.selection,
     );
-    const data = decodeLasRecords(
-      plan,
-      request.node as unknown as PointNodeRef,
-      records,
-      { computeBounds: request.computeBounds },
-    );
+    const filter = request.timeFilter;
+    const node =
+      filter === undefined
+        ? request.node
+        : {
+            ...request.node,
+            numPoints: filterRecordsByTime(
+              records,
+              request.node.numPoints,
+              plan.stride,
+              filter.gpsAt,
+              filter.window,
+            ),
+          };
+    const data = decodeLasRecords(plan, node as unknown as PointNodeRef, records, {
+      computeBounds: request.computeBounds,
+    });
     const done: DoneMessage = { kind: "done", id: request.id, data };
     // `transferList` is every DISTINCT buffer the decode produced, which is
     // what makes this hop cost a pointer move per attribute rather than a copy

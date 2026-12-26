@@ -11,6 +11,8 @@ import { VoxelkloudError, createPagedOctree } from "@voxelkloud/core";
 import type { OctreePage, PagedOctree } from "@voxelkloud/core";
 import { COPC_ENTRY_SIZE } from "./copc-info.js";
 import { fetchRange } from "./range.js";
+import { loadTemporalIndex, nodeKey, overlaps } from "./temporal.js";
+import type { CopcTemporalIndex, TimeWindow } from "./temporal.js";
 import type { CopcNodePayload, CopcPageRef, CopcSource } from "./types.js";
 
 /**
@@ -84,6 +86,44 @@ export function parseHierarchyPage(
   return { nodes, links };
 }
 
+/**
+ * Cut a parsed page down to a GPS-time window.
+ *
+ * Three outcomes per entry, from the temporal index:
+ *  - the whole subtree misses the window: the entry goes, and so does every
+ *    link into it, so the subtree is never expanded or fetched;
+ *  - the node's own points miss it but something below does not: it stays, as
+ *    an EMPTY node — COPC's own spelling, count 0 and no chunk — so the walk
+ *    continues through it to the descendants that matter;
+ *  - the node overlaps: it stays as it is, and the reader drops the points
+ *    outside the window as it decodes.
+ *
+ * The root always stays, emptied if need be: a tree has to have one.
+ */
+export function pruneHierarchyPage(
+  page: OctreePage<CopcNodePayload, CopcPageRef>,
+  index: CopcTemporalIndex,
+  window: TimeWindow,
+): OctreePage<CopcNodePayload, CopcPageRef> {
+  const subtreeIn = (key: string): boolean => {
+    const r = index.subtrees.get(key);
+    return r !== undefined && overlaps(r, window);
+  };
+  const nodes: OctreePage<CopcNodePayload, CopcPageRef>["nodes"][number][] = [];
+  for (const n of page.nodes) {
+    const key = nodeKey(n.level, n.x, n.y, n.z);
+    if (n.level !== 0 && !subtreeIn(key)) continue;
+    const own = index.nodes.get(key);
+    const ownIn =
+      own !== undefined && overlaps([own[0]!, own[own.length - 1]!], window);
+    nodes.push(
+      ownIn ? n : { ...n, pointCount: 0, payload: { offset: 0, byteSize: 0 } },
+    );
+  }
+  const links = page.links.filter((l) => subtreeIn(nodeKey(l.level, l.x, l.y, l.z)));
+  return { nodes, links };
+}
+
 export interface OpenCopcTreeOptions {
   readonly signal?: AbortSignal | undefined;
   readonly maxDepth?: number | undefined;
@@ -102,6 +142,15 @@ export async function openCopcTree(
   source: CopcSource,
   options: OpenCopcTreeOptions = {},
 ): Promise<PagedOctree<CopcNodePayload>> {
+  // With a window AND an index, the tree is cut to the window as its pages
+  // arrive. A window without an index still works — the reader filters every
+  // point — it just fetches every node to do it.
+  const window = source.timeWindow;
+  const index =
+    window !== undefined && source.temporal !== undefined
+      ? await loadTemporalIndex(source.transport, source.url, source.temporal, options.signal)
+      : undefined;
+
   const tree = createPagedOctree<CopcNodePayload, CopcPageRef>({
     bounds: source.bounds,
     rootPage: {
@@ -116,7 +165,10 @@ export async function openCopcTree(
         ref.byteSize,
         signal,
       );
-      return parseHierarchyPage(bytes, `${source.url}@${ref.offset}`);
+      const page = parseHierarchyPage(bytes, `${source.url}@${ref.offset}`);
+      return index !== undefined && window !== undefined
+        ? pruneHierarchyPage(page, index, window)
+        : page;
     },
     // An octree's refinement quantum IS its point pitch, so these agree. They
     // stay separate methods because a format whose quantum is not a pitch has

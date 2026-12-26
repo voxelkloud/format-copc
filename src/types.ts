@@ -5,6 +5,7 @@ import type {
 } from "@voxelkloud/core";
 import type { LasLayout } from "@voxelkloud/format-las";
 import type { CopcInfo } from "./copc-info.js";
+import type { CopcTemporalLocation, TimeWindow } from "./temporal.js";
 
 /** Where a node's laszip chunk lives inside the one file. */
 export interface CopcNodePayload {
@@ -52,4 +53,8 @@ export interface CopcSource extends PointCloudSourceBase {
   readonly laszipRecord: Uint8Array;
   readonly attributes: readonly PointAttribute[];
   readonly warnings: readonly CopcWarning[];
+  /** Where the temporal index EVLR is, when the file carries one. */
+  readonly temporal?: CopcTemporalLocation;
+  /** The GPS-time window this cloud was loaded with, if any. */
+  readonly timeWindow?: TimeWindow;
 }

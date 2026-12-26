@@ -15,6 +15,7 @@
 import { VoxelkloudError } from "@voxelkloud/core";
 import type { DecodedPointData } from "@voxelkloud/core";
 import type { LasDecodePlan } from "@voxelkloud/format-las";
+import type { TimeFilter } from "./time-filter.js";
 import type {
   DecodeRequest,
   InitRequest,
@@ -238,6 +239,7 @@ export class DecodePool {
     selection: number,
     computeBounds: boolean,
     signal?: AbortSignal,
+    timeFilter?: TimeFilter,
   ): Promise<DecodedPointData> {
     const entry = this.leastBusy();
     if (entry === undefined) {
@@ -283,6 +285,7 @@ export class DecodePool {
         node,
         computeBounds,
         selection,
+        ...(timeFilter !== undefined ? { timeFilter } : {}),
       };
       entry.inFlight++;
       entry.worker.postMessage(request, [buffer]);
