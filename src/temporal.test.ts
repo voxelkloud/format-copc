@@ -204,7 +204,15 @@ describe.skipIf(!HAS_FILE)("a temporal COPC from the reference converter", () =>
     const source = await loadCopcSource(URL_UNDER_TEST, { fetch });
     expect(source.temporal).toBeDefined();
     const index = await loadTemporalIndex(source.transport, source.url, source.temporal!);
-    expect(index.nodes.size).toBe(821);
+    // Counted off the file, not written down here: how many nodes a tile gets
+    // depends on the converter's version.
+    const tree = await openCopcTree(source);
+    await tree.expandAll();
+    let populated = 0;
+    for (let i = 0; i < tree.nodeCount; i++) if (tree.node(i)!.numPoints > 0) populated++;
+    tree.dispose();
+    expect(populated).toBeGreaterThan(100);
+    expect(index.nodes.size).toBe(populated);
     expect(index.range[0]).toBeCloseTo(source.copc.gpsTimeRange[0], 3);
     expect(index.range[1]).toBeCloseTo(source.copc.gpsTimeRange[1], 3);
     // Nine flight lines over the tile.
@@ -233,10 +241,10 @@ describe.skipIf(!HAS_FILE)("a temporal COPC from the reference converter", () =>
       return out;
     };
     const kept = withPoints(tree);
-    expect(withPoints(all)).toHaveLength(821);
+    const total = withPoints(all).length;
     // The last pass is the shortest: most of the tree never gets fetched.
     expect(kept.length).toBeGreaterThan(0);
-    expect(kept.length).toBeLessThan(821 / 4);
+    expect(kept.length).toBeLessThan(total / 4);
 
     const reader = openCopcPoints(source, {
       decodeWorkers: false,
