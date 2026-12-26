@@ -6,7 +6,7 @@
 // out to be too short for the VLR directory, `readLasHeader` says so and a
 // second, wider read follows rather than a guess.
 
-import { VoxelkloudError } from "@voxelkloud/core";
+import { VoxelkloudError, createTransport } from "@voxelkloud/core";
 import type { LoadSourceOptions, PointCloudTransport } from "@voxelkloud/core";
 import {
   GEOKEY_ASCII_RECORD_ID,
@@ -48,8 +48,6 @@ const WIDE_HEAD_BYTES = 1024 * 1024;
 const EXTRA_BYTES_USER_ID = "LASF_Spec";
 const EXTRA_BYTES_RECORD_ID = 4;
 
-const defaultFetch = (input: string, init?: RequestInit): Promise<Response> =>
-  globalThis.fetch(input, init);
 
 /**
  * Load a COPC file's header and build its source.
@@ -63,10 +61,7 @@ export async function loadCopcSource(
   options: LoadSourceOptions = {},
 ): Promise<CopcSource> {
   const url = input instanceof URL ? input.href : input;
-  const transport: PointCloudTransport = {
-    fetch: options.fetch ?? defaultFetch,
-    requestInit: options.requestInit,
-  };
+  const transport: PointCloudTransport = createTransport(options);
 
   // The codec is needed for the header reader itself, not just for points: LAS
   // framing lives in the wasm alongside the decoder that consumes it.
